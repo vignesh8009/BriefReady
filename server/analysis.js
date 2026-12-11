@@ -2,6 +2,16 @@ import { z } from 'zod';
 export const fields = ['Scope','Features','Design','Audience','Timeline','Budget','Content ownership','Acceptance criteria'];
 const item = z.object({field:z.enum(fields),title:z.string().min(1).max(160),detail:z.string().max(600),status:z.enum(['confirmed','unclear','missing']),evidence:z.string().max(500)});
 export const schema=z.object({requirements:z.array(item).min(1).max(40),questions:z.array(z.string().min(1).max(300)).max(20)});
+// Prefer a false "unclear" over inventing ownership. Only count an explicit
+// actor-to-content assignment; a logo or a request for help is insufficient.
+export function hasExplicitContentAssignment(quote) {
+  if (/[?]/.test(quote) || /\b(?:need(?:s)? help|help (?:with|us|me)|not sure|not yet|tbd|to be confirmed|will not|won't|cannot|can't|do not|don't|does not|doesn't|no content|no photos|if|unless|maybe|might|but|however)\b/i.test(quote)) return false;
+  const actor='(?:we|i|the client|client|our team|the team|our agency|the agency|the designer|the developer|the freelancer|the customer)';
+  const content='(?:content|copy|text|photos?|photographs?|images?|descriptions?|assets|imagery|product information)';
+  const assignment=new RegExp(`\\b${actor}\\s+(?:(?:will|shall|must)\\s+)?(?:provide|supply|create|write|deliver|produce|prepare)\\b[^.!?;]{0,100}\\b${content}\\b`,'i');
+  const responsibility=new RegExp(`\\b${actor}\\s+(?:is|are|am)\\s+responsible\\s+for\\s+(?:providing|supplying|creating|writing|producing|preparing)?\\s*[^.!?;]{0,60}\\b${content}\\b`,'i');
+  return assignment.test(quote)||responsibility.test(quote);
+}
 export function validate(raw,request,answers='') {
   const data=schema.parse(raw);
   data.requirements=data.requirements.map(r=>{
@@ -9,6 +19,7 @@ export function validate(raw,request,answers='') {
     const origin=quote && request.includes(quote)?'request':quote && answers.includes(quote)?'clarification':null;
     if(r.status==='missing') return {...r,evidence:'',origin:null,detail:'To be confirmed'};
     if(!origin) return {...r,status:'unclear',evidence:'',origin:null,detail:'Needs review: no exact supporting quote was found.'};
+    if(r.field==='Content ownership' && r.status==='confirmed' && !hasExplicitContentAssignment(quote)) return {...r,status:'unclear',title:'Content responsibility',detail:'Who supplies or creates the remaining content needs confirmation.',evidence:quote,origin};
     return {...r,title:r.status==='confirmed'?r.field:r.title,detail:r.status==='confirmed'?'Explicit source statement; review its meaning with the client.':r.detail,evidence:quote,origin};
   });
   for(const field of fields) if(!data.requirements.some(r=>r.field===field)) data.requirements.push({field,title:field,detail:'To be confirmed',status:'missing',evidence:'',origin:null});
