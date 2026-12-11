@@ -3,6 +3,7 @@ import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { demo, validate, fields } from "./analysis.js";
+import { fetchWithRetry, ProviderError, publicError } from "./retry.js";
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "40kb" }));
@@ -49,10 +50,9 @@ const responseSchema = {
 };
 async function callProvider(provider, source) {
   let res, body;
-  const signal = AbortSignal.timeout(45000);
   if (provider === "gemini") {
-    if (!process.env.GEMINI_API_KEY) throw Error("not configured");
-    res = await fetch(
+    if (!process.env.GEMINI_API_KEY) throw new ProviderError('configuration','not configured');
+    res = await fetchWithRetry(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || "gemini-3.1-flash-lite")}:generateContent`,
       {
         method: "POST",
@@ -60,7 +60,6 @@ async function callProvider(provider, source) {
           "content-type": "application/json",
           "x-goog-api-key": process.env.GEMINI_API_KEY,
         },
-        signal,
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: instruction }] },
           contents: [{ parts: [{ text: source }] }],
@@ -73,12 +72,11 @@ async function callProvider(provider, source) {
       },
     );
     body = await res.json();
-    if (!res.ok) throw Error("provider failed");
     return JSON.parse(
       body.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join(""),
     );
   }
-  if (!process.env.ANTHROPIC_API_KEY) throw Error("not configured");
+  if (!process.env.ANTHROPIC_API_KEY) throw new ProviderError('configuration','not configured');
   res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -86,7 +84,7 @@ async function callProvider(provider, source) {
       "x-api-key": process.env.ANTHROPIC_API_KEY,
       "anthropic-version": "2023-06-01",
     },
-    signal,
+    signal: AbortSignal.timeout(15000),
     body: JSON.stringify({
       model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5",
       max_tokens: 3500,
@@ -95,7 +93,7 @@ async function callProvider(provider, source) {
     }),
   });
   body = await res.json();
-  if (!res.ok) throw Error("provider failed");
+  if (!res.ok) throw new ProviderError(res.status===429||res.status>=500?'temporary':'configuration','provider failed');
   return JSON.parse(
     body.content
       ?.filter((p) => p.type === "text")
@@ -141,7 +139,9 @@ app.post("/api/analyze", async (req, res) => {
       provider: "demo",
     });
   }
+  let firstFailure;
   for (const p of [provider, provider === "gemini" ? "claude" : "gemini"]) {
+    if (p !== provider && !(p === 'gemini' ? process.env.GEMINI_API_KEY : process.env.ANTHROPIC_API_KEY)) continue;
     try {
       const data = validate(await callProvider(p, source), request, clarifications);
       return res.json({
@@ -151,14 +151,14 @@ app.post("/api/analyze", async (req, res) => {
         fallback: p !== provider,
       });
     } catch (e) {
+      firstFailure ||= e;
       console.error(`Analysis failed for ${p}: ${e.name}`);
     }
   }
   return res
     .status(503)
     .json({
-      error:
-        "AI analysis is unavailable. Check server keys and model access, or select demo mode.",
+      error: publicError(firstFailure?.kind),
     });
 });
 const root = path.dirname(fileURLToPath(import.meta.url));
