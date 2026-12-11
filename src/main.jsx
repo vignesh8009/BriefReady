@@ -10,10 +10,22 @@ import {
   ChevronRight,
   MessageSquare,
   CircleHelp,
+  Search,
+  MessageCircle,
+  CheckCircle2,
+  Download,
+  Mail,
+  ShieldCheck,
 } from "lucide-react";
 import "./style.css";
 const sample =
   "We need a modern e-commerce website for our handmade skincare brand. Customers should be able to browse products, create an account and pay online. We want to launch quickly. We have a logo but need help with the rest of the content.";
+const examples = {
+  Website: sample,
+  App: "We need a mobile app for our fitness studio. Members should be able to see class schedules, book a session, and get reminders. It should be easy to use, and we'd like to launch soon.",
+  Branding:
+    "We are opening a neighbourhood coffee shop and need a warm, modern brand identity. Please create a logo and packaging direction. We have a name but need help with colours and messaging.",
+};
 function App() {
   const [request, setRequest] = useState(""),
     [answers, setAnswers] = useState(""),
@@ -22,25 +34,49 @@ function App() {
     [brief, setBrief] = useState(""),
     [checklist, setChecklist] = useState([]),
     [questions, setQuestions] = useState(""),
-    [analyzedInput, setAnalyzedInput] = useState({request:"", answers:""}),
+    [analyzedInput, setAnalyzedInput] = useState({ request: "", answers: "" }),
     [selectedEvidence, setSelectedEvidence] = useState(null),
     [hasEdits, setHasEdits] = useState(false),
     [loading, setLoading] = useState(false),
+    [loadingStep, setLoadingStep] = useState(0),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
-    [health, setHealth] = useState({});
+    [health, setHealth] = useState({}),
+    [healthChecked, setHealthChecked] = useState(false);
   const evidenceRef = useRef(null);
+  const resultsRef = useRef(null);
+  const providerChosen = useRef(false);
+  useEffect(() => {
+    if (!loading) {
+      setLoadingStep(0);
+      return;
+    }
+    const timer = setInterval(
+      () => setLoadingStep((step) => Math.min(step + 1, 2)),
+      3500,
+    );
+    return () => clearInterval(timer);
+  }, [loading]);
   useEffect(() => {
     fetch("/api/health")
       .then((r) => r.json())
       .then((x) => {
         setHealth(x.providers);
-        if (x.providers.gemini) setProvider("gemini");
+        if (x.providers.gemini && !providerChosen.current)
+          setProvider("gemini");
+        setHealthChecked(true);
       })
-      .catch(() => {});
+      .catch(() => setHealthChecked(true));
   }, []);
   async function analyze() {
-    if (result && hasEdits && !window.confirm('A new analysis will replace your edited brief, checklist and questions. Continue?')) return;
+    if (
+      result &&
+      hasEdits &&
+      !window.confirm(
+        "A new analysis will replace your edited brief, checklist and questions. Continue?",
+      )
+    )
+      return;
     setError("");
     setLoading(true);
     try {
@@ -53,9 +89,11 @@ function App() {
       if (!r.ok) throw Error(j.error);
       setResult(j);
       setBrief(j.data.summary);
-      setChecklist(j.data.deliverables.map(text=>({text,checked:false})));
+      setChecklist(
+        j.data.deliverables.map((text) => ({ text, checked: false })),
+      );
       setQuestions(j.data.questions.join("\n"));
-      setAnalyzedInput({request,answers});
+      setAnalyzedInput({ request, answers });
       setSelectedEvidence(null);
       setHasEdits(false);
       setNotice(
@@ -77,11 +115,45 @@ function App() {
       setNotice("Copy failed. Select and copy the text manually.");
     }
   }
+  function chooseExample(text) {
+    if (
+      request.trim() &&
+      request !== text &&
+      !window.confirm("Replace the current request with this example?")
+    )
+      return;
+    setRequest(text);
+  }
+  function downloadMarkdown() {
+    const content = `# Project brief\n\n${brief}\n\n## Deliverables\n\n${checklist.map((item) => `- [${item.checked ? "x" : " "}] ${item.text}`).join("\n")}\n\n## Questions for the client\n\n${questions
+      .split("\n")
+      .filter(Boolean)
+      .map((q) => `- ${q}`)
+      .join("\n")}\n`;
+    const url = URL.createObjectURL(
+      new Blob([content], { type: "text/markdown;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "briefready-project-brief.md";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice("Markdown downloaded.");
+  }
+  const emailQuestions = `Hi,\n\nThanks for sharing your project. To make sure the brief reflects what you need, could you clarify the following?\n\n${questions
+    .split("\n")
+    .filter((q) => q.trim())
+    .map((q, i) => `${i + 1}. ${q}`)
+    .join("\n")}\n\nThank you!`;
   const groups = ["confirmed", "unclear", "missing"];
-  const resultIsStale = result && (request !== analyzedInput.request || answers !== analyzedInput.answers);
-  const countFor = (group) => result?.data.requirements.filter((r) => r.status === group).length || 0;
-  function highlight(text,origin) {
-    const quotes = selectedEvidence?.origin===origin ? [selectedEvidence.evidence] : [];
+  const resultIsStale =
+    result &&
+    (request !== analyzedInput.request || answers !== analyzedInput.answers);
+  const countFor = (group) =>
+    result?.data.requirements.filter((r) => r.status === group).length || 0;
+  function highlight(text, origin) {
+    const quotes =
+      selectedEvidence?.origin === origin ? [selectedEvidence.evidence] : [];
     if (!quotes.length) return text;
     const pattern = new RegExp(
       "(" +
@@ -106,10 +178,10 @@ function App() {
             <Check size={18} />
           </span>{" "}
           brief<span>ready</span>
-          <em> / WORKSPACE</em>
+          <em> / PROJECT WORKSPACE</em>
         </div>
         <div className="header-right">
-          <span className="live-dot" /> YOUR CLARITY WORKSPACE
+          <span className="live-dot" /> MADE FOR BETTER PROJECTS
         </div>
       </header>
       <main>
@@ -119,72 +191,85 @@ function App() {
               <Sparkles size={14} /> PROJECT INTAKE, MADE CLEAR
             </div>
             <h1>
-              A clearer start for
-              <br />
-              <i>every project.</i>
+              A clearer start for <i>every project.</i>
             </h1>
             <p>
-              Turn a client message into an evidence-backed brief, spot what’s missing, and know what to ask next.
+              Turn a client message into an evidence-backed brief, spot what’s
+              missing, and know what to ask next.
             </p>
-          </div>
-          <div className="intro-note">
-            <span>HOW IT WORKS</span>
-            <p>
-              From first message to
-              <br />
-              <strong>a plan you can review.</strong>
-            </p>
-            <div>
-              01 &nbsp; Understand <ChevronRight size={12} /> &nbsp; 02 &nbsp;
-              Clarify <ChevronRight size={12} /> &nbsp; 03 &nbsp; Align
-            </div>
           </div>
         </div>
+        <ol className="workflow" aria-label="How BriefReady works">
+          <li>
+            <span className="workflow-icon">
+              <Search size={16} />
+            </span>
+            <span>
+              <strong>Understand</strong>
+              <small>Start with the request</small>
+            </span>
+          </li>
+          <li>
+            <span className="workflow-icon">
+              <MessageCircle size={16} />
+            </span>
+            <span>
+              <strong>Clarify</strong>
+              <small>Find what’s missing</small>
+            </span>
+          </li>
+          <li>
+            <span className="workflow-icon">
+              <CheckCircle2 size={16} />
+            </span>
+            <span>
+              <strong>Align</strong>
+              <small>Share a clear brief</small>
+            </span>
+          </li>
+        </ol>
         <div className="workspace">
           <section className="card input-card">
             <div className="card-head">
               <div>
                 <div className="step">STEP 01 · ADD CONTEXT</div>
                 <h2>What did your client ask for?</h2>
-                <p>Paste their message as written. We’ll help you untangle it.</p>
+                <p>
+                  Paste their message as written. We’ll help you untangle it.
+                </p>
               </div>
               <FileText className="head-icon" size={20} />
             </div>
             <label htmlFor="request">
-              Client request <span>{request.length.toLocaleString()} / 12,000</span>
+              Client request{" "}
+              <span>{request.length.toLocaleString()} / 12,000</span>
             </label>
             <textarea
               id="request"
               maxLength={12000}
               value={request}
               onChange={(e) => setRequest(e.target.value)}
-              placeholder="“We need a website for our business...”"
+              placeholder="Paste a client message here, or choose an example below…"
+              aria-describedby="request-help"
             />
-            <div className="input-footer">
-              <button
-                className="text-button"
-                onClick={() => setRequest(sample)}
-              >
-                ✦ &nbsp; Fill with an example
-              </button>
-              <span>NO SIGN-IN REQUIRED</span>
+            <div className="example-row" aria-label="Example requests">
+              <span>Try an example</span>
+              {Object.entries(examples).map(([name, text]) => (
+                <button
+                  type="button"
+                  className="example-chip"
+                  key={name}
+                  onClick={() => chooseExample(text)}
+                >
+                  {name}
+                </button>
+              ))}
             </div>
-            <div className="divider" />
-            <label htmlFor="provider">Analysis mode</label>
-            <select
-              id="provider"
-              value={provider}
-              onChange={(e) => setProvider(e.target.value)}
-            >
-              <option value="demo">Demo mode · rule-based</option>
-              <option value="gemini">
-                Gemini {health.gemini ? "· configured" : "· key needed"}
-              </option>
-            </select>
-            <p className="privacy">
+            <p className="privacy-cue">
+              <ShieldCheck size={15} aria-hidden="true" />
               {provider === "demo"
-                ? "Demo mode uses simple rules, not AI."
-                : "Your request is sent to an external AI provider. Do not include secrets or personal information. Provider retention depends on its terms and configuration. Review before sharing."}
+                ? "Demo mode uses rules, not AI."
+                : "Gemini processes this text externally. Avoid sensitive information."}
             </p>
             <button
               className="primary"
@@ -194,7 +279,80 @@ function App() {
               {loading ? "Analyzing your request…" : "Create my brief"}{" "}
               <ArrowRight size={17} />
             </button>
-            {loading && <p className="loading-note" role="status">Reviewing the request and checking source evidence. This may take a moment.</p>}
+            <p className="cta-help" id="request-help">
+              {request.trim().length < 10
+                ? "Paste a request of at least 10 characters to begin."
+                : "Ready to review. You can edit everything afterwards."}
+            </p>
+            <fieldset className="mode-picker">
+              <legend>Review method</legend>
+              <div className="segments">
+                <label>
+                  <input
+                    type="radio"
+                    name="provider"
+                    value="gemini"
+                    checked={provider === "gemini"}
+                    disabled={!health.gemini}
+                    onChange={() => {
+                      providerChosen.current = true;
+                      setProvider("gemini");
+                    }}
+                  />
+                  <span>✦ Gemini AI</span>
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="provider"
+                    value="demo"
+                    checked={provider === "demo"}
+                    onChange={() => {
+                      providerChosen.current = true;
+                      setProvider("demo");
+                    }}
+                  />
+                  <span>Demo · no AI</span>
+                </label>
+              </div>
+              {!healthChecked ? (
+                <small>Checking AI availability…</small>
+              ) : (
+                !health.gemini && (
+                  <small>Gemini is unavailable; demo uses simple rules.</small>
+                )
+              )}
+            </fieldset>
+            <p className="privacy">
+              <ShieldCheck size={17} aria-hidden="true" />
+              <span>
+                {provider === "demo"
+                  ? "Demo uses simple rules and does not send your request to an AI provider."
+                  : "Your request is sent to Gemini, an external AI provider. Do not include secrets or personal information. Provider retention depends on its terms and configuration."}
+              </span>
+            </p>
+            {loading && (
+              <div className="progress-panel" role="status" aria-live="polite">
+                <strong>Preparing your review</strong>
+                <span>Working through these steps; timing may vary.</span>
+                <ol>
+                  {[
+                    "Reading request",
+                    "Finding gaps",
+                    "Drafting questions",
+                  ].map((step, i) => (
+                    <li
+                      key={step}
+                      className={i === loadingStep ? "current" : ""}
+                    >
+                      <span>{i + 1}</span>
+                      {step}
+                      {i === loadingStep ? "…" : ""}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
             {error && (
               <p className="error" role="alert">
                 {error}
@@ -205,39 +363,86 @@ function App() {
             <div className="card-head">
               <div>
                 <div className="step">STEP 02 · REVIEW & REFINE</div>
-                <h2>{result ? "Your project review" : "Your brief, at a glance"}</h2>
-                <p>{result ? "Review the evidence, then make the brief your own." : "A structured starting point for your next client conversation."}</p>
+                <h2>
+                  {result ? "Your project review" : "Your brief, at a glance"}
+                </h2>
+                <p>
+                  {result
+                    ? "Review the evidence, then make the brief your own."
+                    : "A structured starting point for your next client conversation."}
+                </p>
               </div>
               <span className="output-badge">
                 {result ? "REVIEW READY" : "READY WHEN YOU ARE"}
               </span>
             </div>
             {!result ? (
-              <div className="empty">
-                <div className="empty-art">
-                  <div className="paper">
-                    <span />
-                    <span />
-                    <span />
-                    <span />
+              <div
+                className="sample-preview"
+                aria-label="Illustrative sample output"
+              >
+                <div className="preview-intro">
+                  <span className="preview-tag">SAMPLE PREVIEW</span>
+                  <span>Here’s what your review could look like.</span>
+                </div>
+                <div className="preview-card">
+                  <div className="preview-icon confirmed-icon">
+                    <Check size={16} />
                   </div>
-                  <div className="spark">✦</div>
+                  <div>
+                    <strong>Confirmed details</strong>
+                    <p>Website with account sign-in</p>
+                    <blockquote>“create an account”</blockquote>
+                  </div>
                 </div>
-                <h3>Clarity starts here.</h3>
-                <p>
-                  Add a client request or use the example
-                  <br />
-                  to see your review come together.
+                <div className="preview-card">
+                  <div className="preview-icon question-icon">
+                    <MessageCircle size={16} />
+                  </div>
+                  <div>
+                    <strong>Questions to ask</strong>
+                    <p>What is the target launch date?</p>
+                  </div>
+                </div>
+                <div className="preview-card preview-brief">
+                  <div className="preview-icon brief-icon">
+                    <FileText size={16} />
+                  </div>
+                  <div>
+                    <strong>Your editable brief</strong>
+                    <p>
+                      A website with account sign-in. Timeline and budget to be
+                      confirmed.
+                    </p>
+                  </div>
+                </div>
+                <p className="preview-foot">
+                  Illustrative example only. Your results will be based on your
+                  request.
                 </p>
-                <div className="empty-tags">
-                  <span>✓ &nbsp; Confirmed details</span>
-                  <span>◌ &nbsp; Open questions</span>
-                  <span>✎ &nbsp; Editable brief</span>
-                </div>
               </div>
             ) : (
-              <div className="results">
-                {resultIsStale && <div className="stale-notice" role="status">Your input has changed since this review. Run the analysis again to update the results.</div>}
+              <div className="results" ref={resultsRef}>
+                <div className="print-only">
+                  <h1>BriefReady · Project brief</h1>
+                  <p>Review with your client before sharing or committing.</p>
+                  <h2>Project brief</h2>
+                  <div>{brief}</div>
+                  <h2>Deliverables</h2>
+                  <div>
+                    {checklist
+                      .map((item) => `${item.checked ? "☑" : "☐"} ${item.text}`)
+                      .join("\n") || "No confirmed deliverables."}
+                  </div>
+                  <h2>Questions for the client</h2>
+                  <div>{questions || "No questions listed."}</div>
+                </div>
+                {resultIsStale && (
+                  <div className="stale-notice" role="status">
+                    Your input has changed since this review. Run the analysis
+                    again to update the results.
+                  </div>
+                )}
                 <div className="result-top">
                   <div>
                     <div className="step">READINESS SCORE</div>
@@ -246,7 +451,12 @@ function App() {
                       <small>%</small>
                     </div>
                     <p>
-                      <strong>{result.data.readiness.confirmed} of {result.data.readiness.total} intake fields confirmed.</strong> Unclear or missing fields do not count. This measures completeness, not AI confidence.
+                      <strong>
+                        {result.data.readiness.confirmed} of{" "}
+                        {result.data.readiness.total} intake fields confirmed.
+                      </strong>{" "}
+                      Unclear or missing fields do not count. This measures
+                      completeness, not AI confidence.
                     </p>
                   </div>
                   <div
@@ -264,15 +474,29 @@ function App() {
                     : `AI ANALYSIS · ${result.provider.toUpperCase()}`}
                 </div>
                 <nav className="result-nav" aria-label="Review sections">
-                  {groups.map(g=><a href={`#${g}`} className={`nav-card ${g}`} key={g}><span>{g[0].toUpperCase()+g.slice(1)}</span><strong>{countFor(g)}</strong></a>)}
-                  <a className="nav-link" href="#brief">Jump to editable brief ↓</a>
+                  {groups.map((g) => (
+                    <a href={`#${g}`} className={`nav-card ${g}`} key={g}>
+                      <span>{g[0].toUpperCase() + g.slice(1)}</span>
+                      <strong>{countFor(g)}</strong>
+                    </a>
+                  ))}
+                  <a className="nav-link" href="#brief">
+                    Jump to editable brief ↓
+                  </a>
                 </nav>
                 <div className="source" ref={evidenceRef} tabIndex={-1}>
                   <strong>ORIGINAL REQUEST</strong>
-                  <p>{highlight(analyzedInput.request,'request')}</p>
-                  {analyzedInput.answers.trim() && <><strong>CLIENT CLARIFICATIONS</strong><p>{highlight(analyzedInput.answers,'clarification')}</p></>}
+                  <p>{highlight(analyzedInput.request, "request")}</p>
+                  {analyzedInput.answers.trim() && (
+                    <>
+                      <strong>CLIENT CLARIFICATIONS</strong>
+                      <p>{highlight(analyzedInput.answers, "clarification")}</p>
+                    </>
+                  )}
                   <small>
-                    Select an evidence quote below to highlight it. Clarifications are separate from the original request. Exact matches do not guarantee correct interpretation.
+                    Select an evidence quote below to highlight it.
+                    Clarifications are separate from the original request. Exact
+                    matches do not guarantee correct interpretation.
                   </small>
                 </div>
                 {groups.map((g) => (
@@ -294,9 +518,33 @@ function App() {
                           <strong>{r.title}</strong>
                           <p>{r.detail}</p>
                           {r.evidence && (
-                            <button className="evidence-button" onClick={()=>{setSelectedEvidence({evidence:r.evidence,origin:r.origin});evidenceRef.current?.scrollIntoView({behavior:'smooth',block:'center'});evidenceRef.current?.focus({preventScroll:true});}}>“{r.evidence}” · {r.origin==='request'?'Original request':'Client clarification'}</button>
+                            <button
+                              className="evidence-button"
+                              onClick={() => {
+                                setSelectedEvidence({
+                                  evidence: r.evidence,
+                                  origin: r.origin,
+                                });
+                                evidenceRef.current?.scrollIntoView({
+                                  behavior: "smooth",
+                                  block: "center",
+                                });
+                                evidenceRef.current?.focus({
+                                  preventScroll: true,
+                                });
+                              }}
+                            >
+                              “{r.evidence}” ·{" "}
+                              {r.origin === "request"
+                                ? "Original request"
+                                : "Client clarification"}
+                            </button>
                           )}
-                          {!r.evidence && r.status==='unclear' && <p>Evidence unavailable — verify with the client.</p>}
+                          {!r.evidence && r.status === "unclear" && (
+                            <p>
+                              Evidence unavailable — verify with the client.
+                            </p>
+                          )}
                         </div>
                       ))}
                   </div>
@@ -304,14 +552,37 @@ function App() {
                 <div className="section-title" id="brief">
                   <h3>Editable project brief</h3>
                   <button className="text-button" onClick={() => copy(brief)}>
-                    <Copy size={14} /> Copy
+                    <Copy size={14} /> Copy brief
                   </button>
                 </div>
+                <p className="editor-hint">
+                  Make changes here before sharing. Your edits stay in this
+                  browser until you refresh.
+                </p>
                 <textarea
                   aria-label="Editable project brief"
                   value={brief}
-                  onChange={(e) => {setBrief(e.target.value);setHasEdits(true);}}
+                  onChange={(e) => {
+                    setBrief(e.target.value);
+                    setHasEdits(true);
+                  }}
                 />
+                <div className="export-actions">
+                  <button
+                    className="outline-button"
+                    type="button"
+                    onClick={downloadMarkdown}
+                  >
+                    <Download size={15} /> Download Markdown
+                  </button>
+                  <button
+                    className="outline-button"
+                    type="button"
+                    onClick={() => window.print()}
+                  >
+                    <FileText size={15} /> Print / Save PDF
+                  </button>
+                </div>
                 <div className="section-title">
                   <h3>Deliverables checklist</h3>
                   <button
@@ -324,13 +595,41 @@ function App() {
                       )
                     }
                   >
-                    <Copy size={14} /> Copy
+                    <Copy size={14} /> Copy checklist
                   </button>
                 </div>
                 {checklist.length ? (
                   checklist.map((x, i) => (
                     <div className="checkline" key={i}>
-                      <input aria-label={`Mark deliverable ${i+1} complete`} type="checkbox" checked={x.checked} onChange={e=>{setHasEdits(true);setChecklist(checklist.map((item,n)=>n===i?{...item,checked:e.target.checked}:item))}} /> <input aria-label={`Edit deliverable ${i+1}`} value={x.text} onChange={e=>{setHasEdits(true);setChecklist(checklist.map((item,n)=>n===i?{...item,text:e.target.value}:item))}}/>
+                      <input
+                        aria-label={`Mark deliverable ${i + 1} complete`}
+                        type="checkbox"
+                        checked={x.checked}
+                        onChange={(e) => {
+                          setHasEdits(true);
+                          setChecklist(
+                            checklist.map((item, n) =>
+                              n === i
+                                ? { ...item, checked: e.target.checked }
+                                : item,
+                            ),
+                          );
+                        }}
+                      />{" "}
+                      <input
+                        aria-label={`Edit deliverable ${i + 1}`}
+                        value={x.text}
+                        onChange={(e) => {
+                          setHasEdits(true);
+                          setChecklist(
+                            checklist.map((item, n) =>
+                              n === i
+                                ? { ...item, text: e.target.value }
+                                : item,
+                            ),
+                          );
+                        }}
+                      />
                     </div>
                   ))
                 ) : (
@@ -342,21 +641,39 @@ function App() {
                     className="text-button"
                     onClick={() =>
                       copy(
-                        questions.split('\n').filter(Boolean)
+                        questions
+                          .split("\n")
+                          .filter(Boolean)
                           .map((x, i) => `${i + 1}. ${x}`)
                           .join("\n"),
                       )
                     }
                   >
-                    <Copy size={14} /> Copy
+                    <Mail size={14} /> Copy questions
                   </button>
                 </div>
-                <textarea aria-label="Edit client questions, one per line" value={questions} onChange={e=>{setQuestions(e.target.value);setHasEdits(true);}} />
+                <textarea
+                  aria-label="Edit client questions, one per line"
+                  value={questions}
+                  onChange={(e) => {
+                    setQuestions(e.target.value);
+                    setHasEdits(true);
+                  }}
+                />
+                <button
+                  className="outline-button email-button"
+                  type="button"
+                  onClick={() => copy(emailQuestions)}
+                >
+                  <Mail size={15} /> Copy questions as email
+                </button>
                 <div className="clarify">
                   <div className="step">03 / CLOSE THE LOOP</div>
                   <h3>Got answers? Make the brief better.</h3>
                   <p>
-                    Add the client's clarifications and run the analysis again. Regenerating replaces your edited brief, checklist and questions; copy them first if needed.
+                    Add the client's clarifications and run the analysis again.
+                    Regenerating replaces your edited brief, checklist and
+                    questions; copy them first if needed.
                   </p>
                   <label htmlFor="answers">CLIENT ANSWERS</label>
                   <textarea
