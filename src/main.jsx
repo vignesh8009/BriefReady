@@ -24,6 +24,7 @@ function App() {
     [questions, setQuestions] = useState(""),
     [analyzedInput, setAnalyzedInput] = useState({request:"", answers:""}),
     [selectedEvidence, setSelectedEvidence] = useState(null),
+    [hasEdits, setHasEdits] = useState(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -39,6 +40,7 @@ function App() {
       .catch(() => {});
   }, []);
   async function analyze() {
+    if (result && hasEdits && !window.confirm('A new analysis will replace your edited brief, checklist and questions. Continue?')) return;
     setError("");
     setLoading(true);
     try {
@@ -55,6 +57,7 @@ function App() {
       setQuestions(j.data.questions.join("\n"));
       setAnalyzedInput({request,answers});
       setSelectedEvidence(null);
+      setHasEdits(false);
       setNotice(
         j.fallback
           ? `The selected provider was unavailable; ${j.provider} completed this analysis.`
@@ -75,6 +78,8 @@ function App() {
     }
   }
   const groups = ["confirmed", "unclear", "missing"];
+  const resultIsStale = result && (request !== analyzedInput.request || answers !== analyzedInput.answers);
+  const countFor = (group) => result?.data.requirements.filter((r) => r.status === group).length || 0;
   function highlight(text,origin) {
     const quotes = selectedEvidence?.origin===origin ? [selectedEvidence.evidence] : [];
     if (!quotes.length) return text;
@@ -111,24 +116,23 @@ function App() {
         <div className="intro">
           <div>
             <div className="eyebrow">
-              <Sparkles size={14} /> FROM REQUEST TO READY
+              <Sparkles size={14} /> PROJECT INTAKE, MADE CLEAR
             </div>
             <h1>
-              Make every project
+              A clearer start for
               <br />
-              <i>start clearer.</i>
+              <i>every project.</i>
             </h1>
             <p>
-              Turn a messy client request into a brief everyone can act on. Find
-              the gaps before they become surprises.
+              Turn a client message into an evidence-backed brief, spot what’s missing, and know what to ask next.
             </p>
           </div>
           <div className="intro-note">
-            <span>THE BRIEFREADY METHOD</span>
+            <span>HOW IT WORKS</span>
             <p>
-              Good work starts with
+              From first message to
               <br />
-              <strong>the right questions.</strong>
+              <strong>a plan you can review.</strong>
             </p>
             <div>
               01 &nbsp; Understand <ChevronRight size={12} /> &nbsp; 02 &nbsp;
@@ -140,14 +144,14 @@ function App() {
           <section className="card input-card">
             <div className="card-head">
               <div>
-                <div className="step">01 / THE INPUT</div>
-                <h2>Start with the request</h2>
-                <p>Paste the client's message exactly as you received it.</p>
+                <div className="step">STEP 01 · ADD CONTEXT</div>
+                <h2>What did your client ask for?</h2>
+                <p>Paste their message as written. We’ll help you untangle it.</p>
               </div>
               <FileText className="head-icon" size={20} />
             </div>
             <label htmlFor="request">
-              CLIENT REQUEST <span>{request.length} / 12,000</span>
+              Client request <span>{request.length.toLocaleString()} / 12,000</span>
             </label>
             <textarea
               id="request"
@@ -161,12 +165,12 @@ function App() {
                 className="text-button"
                 onClick={() => setRequest(sample)}
               >
-                ✦ &nbsp; Try a sample request
+                ✦ &nbsp; Fill with an example
               </button>
-              <span>YOUR WORDS, YOUR CONTEXT</span>
+              <span>NO SIGN-IN REQUIRED</span>
             </div>
             <div className="divider" />
-            <label htmlFor="provider">ANALYSIS MODE</label>
+            <label htmlFor="provider">Analysis mode</label>
             <select
               id="provider"
               value={provider}
@@ -187,9 +191,10 @@ function App() {
               disabled={loading || request.trim().length < 10}
               onClick={analyze}
             >
-              {loading ? "Analyzing request…" : "Analyze request"}{" "}
+              {loading ? "Analyzing your request…" : "Create my brief"}{" "}
               <ArrowRight size={17} />
             </button>
+            {loading && <p className="loading-note" role="status">Reviewing the request and checking source evidence. This may take a moment.</p>}
             {error && (
               <p className="error" role="alert">
                 {error}
@@ -199,12 +204,12 @@ function App() {
           <section className="card output-card">
             <div className="card-head">
               <div>
-                <div className="step">02 / THE OUTPUT</div>
-                <h2>Your project clarity</h2>
-                <p>Everything you need to move forward with confidence.</p>
+                <div className="step">STEP 02 · REVIEW & REFINE</div>
+                <h2>{result ? "Your project review" : "Your brief, at a glance"}</h2>
+                <p>{result ? "Review the evidence, then make the brief your own." : "A structured starting point for your next client conversation."}</p>
               </div>
               <span className="output-badge">
-                {result ? "ANALYSIS READY" : "AWAITING INPUT"}
+                {result ? "REVIEW READY" : "READY WHEN YOU ARE"}
               </span>
             </div>
             {!result ? (
@@ -218,20 +223,21 @@ function App() {
                   </div>
                   <div className="spark">✦</div>
                 </div>
-                <h3>A clearer brief is waiting.</h3>
+                <h3>Clarity starts here.</h3>
                 <p>
-                  Paste a request or try the sample to see
+                  Add a client request or use the example
                   <br />
-                  what's clear, what's missing, and what to ask.
+                  to see your review come together.
                 </p>
                 <div className="empty-tags">
-                  <span>✓ &nbsp; Spot requirements</span>
-                  <span>◎ &nbsp; Find gaps</span>
-                  <span>↗ &nbsp; Get aligned</span>
+                  <span>✓ &nbsp; Confirmed details</span>
+                  <span>◌ &nbsp; Open questions</span>
+                  <span>✎ &nbsp; Editable brief</span>
                 </div>
               </div>
             ) : (
               <div className="results">
+                {resultIsStale && <div className="stale-notice" role="status">Your input has changed since this review. Run the analysis again to update the results.</div>}
                 <div className="result-top">
                   <div>
                     <div className="step">READINESS SCORE</div>
@@ -240,7 +246,7 @@ function App() {
                       <small>%</small>
                     </div>
                     <p>
-                      {result.data.readiness.confirmed} of {result.data.readiness.total} required fields confirmed. Unclear or missing fields do not count. Completeness is not AI confidence.
+                      <strong>{result.data.readiness.confirmed} of {result.data.readiness.total} intake fields confirmed.</strong> Unclear or missing fields do not count. This measures completeness, not AI confidence.
                     </p>
                   </div>
                   <div
@@ -257,6 +263,10 @@ function App() {
                     ? "DEMO · RULE-BASED"
                     : `AI ANALYSIS · ${result.provider.toUpperCase()}`}
                 </div>
+                <nav className="result-nav" aria-label="Review sections">
+                  {groups.map(g=><a href={`#${g}`} className={`nav-card ${g}`} key={g}><span>{g[0].toUpperCase()+g.slice(1)}</span><strong>{countFor(g)}</strong></a>)}
+                  <a className="nav-link" href="#brief">Jump to editable brief ↓</a>
+                </nav>
                 <div className="source" ref={evidenceRef} tabIndex={-1}>
                   <strong>ORIGINAL REQUEST</strong>
                   <p>{highlight(analyzedInput.request,'request')}</p>
@@ -266,7 +276,7 @@ function App() {
                   </small>
                 </div>
                 {groups.map((g) => (
-                  <div className="group" key={g}>
+                  <div className="group" id={g} key={g}>
                     <h3>
                       <span className={"status " + g} />
                       {g[0].toUpperCase() + g.slice(1)}{" "}
@@ -291,7 +301,7 @@ function App() {
                       ))}
                   </div>
                 ))}
-                <div className="section-title">
+                <div className="section-title" id="brief">
                   <h3>Editable project brief</h3>
                   <button className="text-button" onClick={() => copy(brief)}>
                     <Copy size={14} /> Copy
@@ -300,7 +310,7 @@ function App() {
                 <textarea
                   aria-label="Editable project brief"
                   value={brief}
-                  onChange={(e) => setBrief(e.target.value)}
+                  onChange={(e) => {setBrief(e.target.value);setHasEdits(true);}}
                 />
                 <div className="section-title">
                   <h3>Deliverables checklist</h3>
@@ -320,7 +330,7 @@ function App() {
                 {checklist.length ? (
                   checklist.map((x, i) => (
                     <div className="checkline" key={i}>
-                      <input aria-label={`Mark deliverable ${i+1} complete`} type="checkbox" checked={x.checked} onChange={e=>setChecklist(checklist.map((item,n)=>n===i?{...item,checked:e.target.checked}:item))} /> <input aria-label={`Edit deliverable ${i+1}`} value={x.text} onChange={e=>setChecklist(checklist.map((item,n)=>n===i?{...item,text:e.target.value}:item))}/>
+                      <input aria-label={`Mark deliverable ${i+1} complete`} type="checkbox" checked={x.checked} onChange={e=>{setHasEdits(true);setChecklist(checklist.map((item,n)=>n===i?{...item,checked:e.target.checked}:item))}} /> <input aria-label={`Edit deliverable ${i+1}`} value={x.text} onChange={e=>{setHasEdits(true);setChecklist(checklist.map((item,n)=>n===i?{...item,text:e.target.value}:item))}}/>
                     </div>
                   ))
                 ) : (
@@ -341,7 +351,7 @@ function App() {
                     <Copy size={14} /> Copy
                   </button>
                 </div>
-                <textarea aria-label="Edit client questions, one per line" value={questions} onChange={e=>setQuestions(e.target.value)} />
+                <textarea aria-label="Edit client questions, one per line" value={questions} onChange={e=>{setQuestions(e.target.value);setHasEdits(true);}} />
                 <div className="clarify">
                   <div className="step">03 / CLOSE THE LOOP</div>
                   <h3>Got answers? Make the brief better.</h3>
