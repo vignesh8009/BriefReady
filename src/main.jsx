@@ -229,136 +229,203 @@ function App() {
           </li>
         </ol>
         <div className="workspace">
-          <section className="card input-card">
-            <div className="card-head">
-              <div>
-                <div className="step">STEP 01 · ADD CONTEXT</div>
-                <h2>What did your client ask for?</h2>
-                <p>
-                  Paste their message as written. We’ll help you untangle it.
-                </p>
+          <div className="input-column">
+            <section className="card input-card">
+              <div className="card-head">
+                <div>
+                  <div className="step">STEP 01 · ADD CONTEXT</div>
+                  <h2>What did your client ask for?</h2>
+                  <p>
+                    Paste their message as written. We’ll help you untangle it.
+                  </p>
+                </div>
+                <FileText className="head-icon" size={20} />
               </div>
-              <FileText className="head-icon" size={20} />
-            </div>
-            <label htmlFor="request">
-              Client request{" "}
-              <span>{request.length.toLocaleString()} / 12,000</span>
-            </label>
-            <textarea
-              id="request"
-              maxLength={12000}
-              value={request}
-              onChange={(e) => setRequest(e.target.value)}
-              placeholder="Paste a client message here, or choose an example below…"
-              aria-describedby="request-help"
-            />
-            <div className="example-row" aria-label="Example requests">
-              <span>Try an example</span>
-              {Object.entries(examples).map(([name, text]) => (
-                <button
-                  type="button"
-                  className="example-chip"
-                  key={name}
-                  onClick={() => chooseExample(text)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
-            <p className="privacy-cue">
-              <ShieldCheck size={15} aria-hidden="true" />
-              {provider === "demo"
-                ? "Demo mode uses rules, not AI."
-                : "Gemini processes this text externally. Avoid sensitive information."}
-            </p>
-            <button
-              className="primary"
-              disabled={loading || request.trim().length < 10}
-              onClick={analyze}
-            >
-              {loading ? "Analyzing your request…" : "Create my brief"}{" "}
-              <ArrowRight size={17} />
-            </button>
-            <p className="cta-help" id="request-help">
-              {request.trim().length < 10
-                ? "Paste a request of at least 10 characters to begin."
-                : "Ready to review. You can edit everything afterwards."}
-            </p>
-            <fieldset className="mode-picker">
-              <legend>Review method</legend>
-              <div className="segments">
-                <label>
-                  <input
-                    type="radio"
-                    name="provider"
-                    value="gemini"
-                    checked={provider === "gemini"}
-                    disabled={!health.gemini}
-                    onChange={() => {
-                      providerChosen.current = true;
-                      setProvider("gemini");
-                    }}
-                  />
-                  <span>✦ Gemini AI</span>
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name="provider"
-                    value="demo"
-                    checked={provider === "demo"}
-                    onChange={() => {
-                      providerChosen.current = true;
-                      setProvider("demo");
-                    }}
-                  />
-                  <span>Demo · no AI</span>
-                </label>
+              <label htmlFor="request">
+                Client request{" "}
+                <span>{request.length.toLocaleString()} / 12,000</span>
+              </label>
+              <textarea
+                id="request"
+                maxLength={12000}
+                value={request}
+                onChange={(e) => setRequest(e.target.value)}
+                placeholder="Paste a client message here, or choose an example below…"
+                aria-describedby="request-help"
+              />
+              <div className="example-row" aria-label="Example requests">
+                <span>Try an example</span>
+                {Object.entries(examples).map(([name, text]) => (
+                  <button
+                    type="button"
+                    className="example-chip"
+                    key={name}
+                    onClick={() => chooseExample(text)}
+                  >
+                    {name}
+                  </button>
+                ))}
               </div>
-              {!healthChecked ? (
-                <small>Checking AI availability…</small>
-              ) : (
-                !health.gemini && (
-                  <small>Gemini is unavailable; demo uses simple rules.</small>
-                )
-              )}
-            </fieldset>
-            <p className="privacy">
-              <ShieldCheck size={17} aria-hidden="true" />
-              <span>
+              <p className="privacy-cue">
+                <ShieldCheck size={15} aria-hidden="true" />
                 {provider === "demo"
-                  ? "Demo uses simple rules and does not send your request to an AI provider."
-                  : "Your request is sent to Gemini, an external AI provider. Do not include secrets or personal information. Provider retention depends on its terms and configuration."}
-              </span>
-            </p>
-            {loading && (
-              <div className="progress-panel" role="status" aria-live="polite">
-                <strong>Preparing your review</strong>
-                <span>Working through these steps; timing may vary.</span>
-                <ol>
-                  {[
-                    "Reading request",
-                    "Finding gaps",
-                    "Drafting questions",
-                  ].map((step, i) => (
-                    <li
-                      key={step}
-                      className={i === loadingStep ? "current" : ""}
-                    >
-                      <span>{i + 1}</span>
-                      {step}
-                      {i === loadingStep ? "…" : ""}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-            {error && (
-              <p className="error" role="alert">
-                {error}
+                  ? "Demo mode uses rules, not AI."
+                  : "Gemini processes this text externally. Avoid sensitive information."}
               </p>
+              <button
+                className="primary"
+                disabled={loading || request.trim().length < 10}
+                onClick={analyze}
+              >
+                {loading ? "Analyzing your request…" : "Create my brief"}{" "}
+                <ArrowRight size={17} />
+              </button>
+              <p className="cta-help" id="request-help">
+                {request.trim().length < 10
+                  ? "Paste a request of at least 10 characters to begin."
+                  : "Ready to review. You can edit everything afterwards."}
+              </p>
+              <fieldset className="mode-picker">
+                <legend>Review method</legend>
+                <div className="segments">
+                  <label>
+                    <input
+                      type="radio"
+                      name="provider"
+                      value="gemini"
+                      checked={provider === "gemini"}
+                      disabled={!health.gemini}
+                      onChange={() => {
+                        providerChosen.current = true;
+                        setProvider("gemini");
+                      }}
+                    />
+                    <span>✦ Gemini AI</span>
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="provider"
+                      value="demo"
+                      checked={provider === "demo"}
+                      onChange={() => {
+                        providerChosen.current = true;
+                        setProvider("demo");
+                      }}
+                    />
+                    <span>Demo · no AI</span>
+                  </label>
+                </div>
+                {!healthChecked ? (
+                  <small>Checking AI availability…</small>
+                ) : (
+                  !health.gemini && (
+                    <small>
+                      Gemini is unavailable; demo uses simple rules.
+                    </small>
+                  )
+                )}
+              </fieldset>
+              <p className="privacy">
+                <ShieldCheck size={17} aria-hidden="true" />
+                <span>
+                  {provider === "demo"
+                    ? "Demo uses simple rules and does not send your request to an AI provider."
+                    : "Your request is sent to Gemini, an external AI provider. Do not include secrets or personal information. Provider retention depends on its terms and configuration."}
+                </span>
+              </p>
+              {loading && (
+                <div
+                  className="progress-panel"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <strong>Preparing your review</strong>
+                  <span>Working through these steps; timing may vary.</span>
+                  <ol>
+                    {[
+                      "Reading request",
+                      "Finding gaps",
+                      "Drafting questions",
+                    ].map((step, i) => (
+                      <li
+                        key={step}
+                        className={i === loadingStep ? "current" : ""}
+                      >
+                        <span>{i + 1}</span>
+                        {step}
+                        {i === loadingStep ? "…" : ""}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+            </section>
+            {result && (
+              <aside className="review-sidebar" aria-label="Review guide">
+                <div className="sidebar-header">
+                  <div>
+                    <span className="step">YOUR REVIEW</span>
+                    <h2>Keep the context close.</h2>
+                  </div>
+                  <span className="sidebar-score">{result.score}%</span>
+                </div>
+                <p className="sidebar-note">
+                  {result.data.readiness.confirmed} of{" "}
+                  {result.data.readiness.total} intake fields confirmed
+                </p>
+                <div className="sidebar-source">
+                  <span>ORIGINAL REQUEST</span>
+                  <p>{analyzedInput.request}</p>
+                  <a href="#source-evidence">
+                    View full request and evidence ↓
+                  </a>
+                </div>
+                <nav
+                  className="sidebar-links"
+                  aria-label="Jump to review sections"
+                >
+                  <a href="#confirmed">
+                    <span>
+                      <i className="sidebar-dot confirmed" />
+                      Confirmed
+                    </span>
+                    <strong>{countFor("confirmed")}</strong>
+                  </a>
+                  <a href="#unclear">
+                    <span>
+                      <i className="sidebar-dot unclear" />
+                      Unclear
+                    </span>
+                    <strong>{countFor("unclear")}</strong>
+                  </a>
+                  <a href="#missing">
+                    <span>
+                      <i className="sidebar-dot missing" />
+                      Missing
+                    </span>
+                    <strong>{countFor("missing")}</strong>
+                  </a>
+                </nav>
+                <div className="sidebar-actions">
+                  <a href="#brief">
+                    Edit the brief <span aria-hidden="true">↗</span>
+                  </a>
+                  <a href="#clarify">
+                    Add client answers <span aria-hidden="true">↗</span>
+                  </a>
+                </div>
+                <p className="sidebar-foot">
+                  Review each detail with your client before committing.
+                </p>
+              </aside>
             )}
-          </section>
+          </div>
           <section className="card output-card">
             <div className="card-head">
               <div>
@@ -484,7 +551,12 @@ function App() {
                     Jump to editable brief ↓
                   </a>
                 </nav>
-                <div className="source" ref={evidenceRef} tabIndex={-1}>
+                <div
+                  className="source"
+                  id="source-evidence"
+                  ref={evidenceRef}
+                  tabIndex={-1}
+                >
                   <strong>ORIGINAL REQUEST</strong>
                   <p>{highlight(analyzedInput.request, "request")}</p>
                   {analyzedInput.answers.trim() && (
@@ -667,7 +739,7 @@ function App() {
                 >
                   <Mail size={15} /> Copy questions as email
                 </button>
-                <div className="clarify">
+                <div className="clarify" id="clarify">
                   <div className="step">03 / CLOSE THE LOOP</div>
                   <h3>Got answers? Make the brief better.</h3>
                   <p>
