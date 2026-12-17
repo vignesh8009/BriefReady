@@ -1,3 +1,4 @@
+import { decision, sentences } from "./decisions.js";
 import { z } from "zod";
 export const fields = [
   "Scope",
@@ -46,14 +47,13 @@ export function hasExplicitContentAssignment(quote) {
 }
 function sourceSentence(source, quote) {
   return (
-    source
-      .split(/(?<=[.!?])\s+|\n+/u)
+    sentences(source)
       .find((part) => part.includes(quote))
       ?.trim() || quote
   );
 }
 const uncertain =
-  /\b(?:may|might|maybe|perhaps|possibly|not sure|uncertain|undecided|considering|could|if|unless)\b/i;
+  /\b(?:may(?!\s+\d)|might|maybe|perhaps|possibly|not sure|optional|nice[- ]to[- ]have|later|phase 2|future|uncertain|undecided|considering|could|if|unless)\b/i;
 function exactAcceptance(text) {
   return (
     !/\b(?:no|not|without|missing|tbd|to be confirmed)\b/i.test(text) &&
@@ -75,7 +75,7 @@ export function validate(raw, request, answers = "") {
     if (r.status === "missing")
       return {
         ...r,
-        title: r.field,
+        title: r.title.trim() || r.field,
         evidence: "",
         origin: null,
         detail: "To be confirmed",
@@ -157,7 +157,13 @@ export function validate(raw, request, answers = "") {
         evidence: context.length <= 500 ? context : quote,
         origin,
       };
-    if (r.field === "Acceptance criteria" && !exactAcceptance(quote))
+    if (
+      r.field === "Acceptance criteria" &&
+      (!exactAcceptance(quote) ||
+        !exactAcceptance(context) ||
+        !/(?:when|if|:)\s+\S+/i.test(quote) ||
+        /[?]|\b(?:unknown|pending|undecided|unclear)\b/i.test(context))
+    )
       return {
         ...r,
         status: "missing",
@@ -166,6 +172,41 @@ export function validate(raw, request, answers = "") {
         evidence: "",
         origin: null,
       };
+    if (
+      r.field === "Features" &&
+      explicitExclusion(context) &&
+      context.length <= 500
+    ) {
+      return {
+        ...r,
+        title: "Out of scope",
+        detail: "Explicitly excluded by the client.",
+        status: "unclear",
+        evidence: context,
+        origin,
+        excluded: true,
+      };
+    }
+    const excluded =
+      /\b(?:don['’]t|do not|doesn['’]t|does not|won['’]t|not|no|never|without|exclude|excluded|out of scope|remove|skip|unknown|unconfirmed|tbd|tbc)\b/i.test(
+        context,
+      );
+    if (
+      r.status === "confirmed" &&
+      ["Scope", "Features", "Audience"].includes(r.field) &&
+      (excluded || uncertain.test(context) || context.includes("?"))
+    ) {
+      return {
+        ...r,
+        status: "unclear",
+        title: r.field,
+        detail: excluded
+          ? "This statement contains an exclusion. Check the scope before including it."
+          : "This needs client confirmation.",
+        evidence: context.length <= 500 ? context : quote,
+        origin,
+      };
+    }
     const tentative =
       r.status === "confirmed" &&
       ((r.field === "Design" &&
@@ -199,7 +240,8 @@ export function validate(raw, request, answers = "") {
     if (
       r.field === "Content ownership" &&
       r.status === "confirmed" &&
-      !hasExplicitContentAssignment(quote)
+      (!hasExplicitContentAssignment(quote) ||
+        !hasExplicitContentAssignment(context))
     )
       return {
         ...r,
@@ -221,6 +263,60 @@ export function validate(raw, request, answers = "") {
       origin,
     };
   });
+  data.exclusions = data.requirements.filter((r) => r.excluded);
+  data.requirements = data.requirements.filter((r) => !r.excluded);
+  // Run the same checks for model output and for Demo. Even a verbatim
+  // number can be an example price, an estimate or an impossible date.
+  const conflicts = [];
+  for (const field of ["Budget", "Timeline"]) {
+    const latest = decision(field, answers);
+    const fact = latest || decision(field, request);
+    const index = data.requirements.findIndex((r) => r.field === field);
+    const origin = latest ? "clarification" : "request";
+    if (!fact) {
+      for (const r of data.requirements)
+        if (r.field === field && r.status === "confirmed") {
+          r.status = "unclear";
+          r.detail =
+            "The source does not clearly link this value to the project.";
+        }
+      continue;
+    }
+    const label = field === "Budget" ? "budget" : "deadline";
+    const detail = fact.conflict
+      ? "Conflicting values: " +
+        fact.conflict.join(" / ") +
+        ". Ask the client which one applies."
+      : fact.status === "confirmed"
+        ? "Explicit value in the source."
+        : fact.range
+          ? "This is a range. Confirm the final " + label + "."
+          : field === "Budget"
+            ? "Confirm a single approved amount and currency."
+            : "Confirm a valid, specific deadline including the year.";
+    if (fact.conflict)
+      conflicts.push({
+        field,
+        detail,
+        values: fact.conflict,
+        question:
+          "Which " + label + " is final, " + fact.conflict.join(" or ") + "?",
+      });
+    data.requirements = data.requirements.filter((r) => r.field !== field);
+    data.requirements.splice(
+      index < 0 ? data.requirements.length : index,
+      0,
+      ...(fact.conflict || [fact.evidence]).map((evidence) => ({
+        field,
+        title: field + (fact.conflict ? " conflict" : ""),
+        status: fact.status,
+        detail,
+        evidence,
+        origin,
+      })),
+    );
+  }
+  data.conflicts = conflicts;
   // Preserve explicit mobile support and optional features even when a model omits them.
   for (const [origin, text] of [
     ["request", request],
@@ -267,6 +363,7 @@ export function validate(raw, request, answers = "") {
     );
     if (
       mobile &&
+      !uncertain.test(sourceSentence(text, mobile[0])) &&
       !/\b(?:not|no|don't|doesn't|without|optional)\b/i.test(
         sourceSentence(text, mobile[0]),
       ) &&
@@ -317,20 +414,6 @@ export function validate(raw, request, answers = "") {
         origin,
       });
   }
-  if (
-    !exactAcceptance(request + "\n" + answers) &&
-    !data.requirements.some(
-      (r) => r.field === "Acceptance criteria" && r.status === "missing",
-    )
-  )
-    data.requirements.push({
-      field: "Acceptance criteria",
-      title: "Acceptance criteria",
-      detail: "To be confirmed",
-      status: "missing",
-      evidence: "",
-      origin: null,
-    });
   for (const field of fields)
     if (!data.requirements.some((r) => r.field === field))
       data.requirements.push({
@@ -388,7 +471,7 @@ export function validate(raw, request, answers = "") {
     (field) => !resolved(data.requirements, field),
   );
   const prompts = {
-    Scope: "What pages and purchase flow are required?",
+    Scope: "What should the finished project include?",
     Features: "Which features and integrations are required?",
     Design: "What design references and style requirements should be used?",
     Audience: "Who is the intended audience?",
@@ -397,8 +480,26 @@ export function validate(raw, request, answers = "") {
     "Content ownership": "Who will provide the content and assets?",
     "Acceptance criteria": "What acceptance criteria determine completion?",
   };
+  const topics = {
+    Budget: /\b(?:budget|funding|cost)\b/i,
+    Timeline: /\b(?:deadline|timeline|launch date|due date)\b/i,
+    Audience: /\b(?:audience|target users?)\b/i,
+    Design: /\b(?:design|style guide)\b/i,
+    "Content ownership":
+      /\b(?:provide|supply|write).*(?:photos|text|content|assets)\b/i,
+    "Acceptance criteria": /\b(?:acceptance criteria|sign.off)\b/i,
+  };
   data.questions = [
-    ...unresolved.map((f) => prompts[f]),
+    ...conflicts.map((c) => c.question),
+    ...unresolved
+      .filter((f) => !conflicts.some((c) => c.field === f))
+      .filter(
+        (f) =>
+          f !== "Features" ||
+          !marketplaceGaps.length ||
+          !confirmed.some((r) => r.field === "Features"),
+      )
+      .map((f) => prompts[f]),
     ...data.requirements
       .filter(
         (r) => r.field === "Features" && r.status === "unclear" && r.evidence,
@@ -409,24 +510,61 @@ export function validate(raw, request, answers = "") {
     ...marketplaceGaps.map(([, question]) => question),
     ...data.questions.filter(
       (q) =>
-        !unresolved.some((f) => prompts[f].toLowerCase() === q.toLowerCase()),
+        unresolved.length > 0 &&
+        !fields.some((f) => prompts[f].toLowerCase() === q.toLowerCase()) &&
+        !Object.entries(topics).some(
+          ([field, pattern]) =>
+            pattern.test(q) &&
+            (!unresolved.includes(field) ||
+              conflicts.some((c) => c.field === field)),
+        ),
     ),
-  ].slice(0, 20);
+  ]
+    .map((q) => q.replace(/\s+/g, " ").trim())
+    .filter((q, i, all) => q && all.indexOf(q) === i)
+    .slice(0, 20);
+  const missingDetails = data.requirements.filter(
+    (r) =>
+      r.status === "missing" && r.title.toLowerCase() !== r.field.toLowerCase(),
+  );
+  const openItems = unresolved.map((field) => {
+    const conflict = conflicts.find((c) => c.field === field);
+    const details = [
+      ...new Set(
+        missingDetails.filter((r) => r.field === field).map((r) => r.title),
+      ),
+    ];
+    if (conflict) return "- " + field + " · " + conflict.detail;
+    return (
+      "- " +
+      field +
+      ": To be confirmed" +
+      (details.length ? " (" + details.join(", ") + ")" : "")
+    );
+  });
   data.summary = [
-    "Confirmed source details:",
+    "Confirmed details",
     ...(uniqueConfirmed.length
       ? uniqueConfirmed.map(
           (r) =>
-            `- ${r.evidence} (${r.origin === "request" ? "original request" : "client clarification"})`,
+            `- ${/^(?:confirmed )?(?:budget|deadline|timeline|audience|features|scope|design|acceptance criteria):/i.test(r.evidence) ? "" : r.field + ": "}${r.evidence} (${r.origin === "request" ? "original request" : "client clarification"})`,
         )
       : ["- None verified."]),
     "",
-    "To be confirmed:",
+    ...(data.exclusions.length
+      ? ["Out of scope", ...data.exclusions.map((r) => "- " + r.evidence), ""]
+      : []),
+    "Open decisions",
     ...(unresolved.length
-      ? unresolved.map((x) => `- ${x}: To be confirmed`)
+      ? openItems
       : ["- Review all details with the client."]),
     ...data.requirements
-      .filter((r) => r.status === "unclear" && r.evidence)
+      .filter(
+        (r) =>
+          r.status === "unclear" &&
+          r.evidence &&
+          !conflicts.some((c) => c.field === r.field),
+      )
       .filter(
         (r, i, all) =>
           all.findIndex(
@@ -473,49 +611,154 @@ export function readiness(items) {
 export function score(items) {
   return readiness(items).score;
 }
-export function demo(request, answers = "") {
-  const source = request + (answers ? "\n" + answers : "");
-  const patterns = [
-    ["Scope", /\b(e-commerce website|website|web app|application|platform)\b/i],
-    ["Features", /\b(login|payment|booking|dashboard|checkout|search)\b/i],
-    ["Design", /\b(modern|design)\b/i],
-    ["Audience", /\b(customers|students|businesses)\b/i],
-    ["Timeline", /\b(quickly|asap|urgent)\b/i],
-    ["Budget", /\b(budget)\b/i],
-    ["Content ownership", /\b(content|logo)\b/i],
-    ["Acceptance criteria", /\b(acceptance criteria)\b/i],
-  ];
-  const requirements = patterns.map(([field, re]) => {
-    const m = source.match(re);
-    const conservative = [
-      "Design",
-      "Timeline",
-      "Budget",
-      "Content ownership",
-      "Acceptance criteria",
-    ].includes(field);
-    return {
-      field,
-      title: field,
-      detail: m
-        ? conservative
-          ? "Mentioned but details need agreement."
-          : `Mentioned: ${m[0]}`
-        : "To be confirmed",
-      status: m ? (conservative ? "unclear" : "confirmed") : "missing",
-      evidence: m?.[0] || "",
-    };
-  });
-  return validate(
-    {
-      requirements,
-      questions: requirements
-        .filter((r) => r.status !== "confirmed")
-        .map(
-          (r) => `What are the agreed details for ${r.field.toLowerCase()}?`,
-        ),
-    },
-    request,
-    answers,
+function explicitExclusion(text) {
+  return (
+    /^(?:no (?!problem|limit|extra cost)|(?:we |i )?(?:do not|don['’]t|won['’]t) (?:need|want|include|require)|(?:please )?(?:exclude|skip|remove) )/i.test(
+      text,
+    ) &&
+    !/[?]|\b(?:maybe|unless|except|but|however|if|yet|until|might|not sure)\b/i.test(
+      text,
+    )
   );
+}
+const featureTerms =
+  /\b(?:browse products|create an account|pay online|see class schedules|book (?:a |an )?(?:sessions?|appointments?|classes|tickets?|tables?|rooms?|slots?)|(?:get )?reminders|logo and packaging(?: direction)?|contact form|sign[- ]?in|sign[- ]?up|log[- ]?in|payments?|bookings?|dashboard|checkout|search|(?:shopping )?cart|product catalog(?:ue)?|online order(?:ing|s)?|reservations?|newsletter|notifications?|order tracking|track orders|wishlist|reviews?|filters?|gallery|contact page|about us|menu|testimonials?|chatbot|analytics|whatsapp|razorpay|stripe|upi|maps?|subscriptions?|scheduling|upload photos|list items|inventory management|dark mode|recommendations?)\b/gi;
+const conditional =
+  /\b(?:unclear|pending|unconfirmed|unknown|undecided|tbc|don't|without|not|never|no|optional|maybe|might|won't|exclude|skip|later|phase 2|tbd)\b|\?/i;
+function featureRows(lines) {
+  const rows = [];
+  for (const line of lines) {
+    if (
+      exactAcceptance(line) ||
+      (/\b(?:budget|price per|deadline)\b/i.test(line) &&
+        !/\b(?:need|include|add|build|with|features?)\b/i.test(line))
+    )
+      continue;
+    const matches = Array.from(line.matchAll(featureTerms));
+    const label = line.match(
+      /^(?:features?|deliverables?|must[- ]haves?|include|integrations?)\s*:\s*(.+)/i,
+    );
+    if (
+      (!matches.length && !label) ||
+      (label &&
+        /^(?:none|not sure|undecided|unknown|tbd|tbc|unclear|pending|n\/a)\b/i.test(
+          label[1],
+        ))
+    )
+      continue;
+    const open =
+      explicitExclusion(line) || conditional.test(line) || uncertain.test(line);
+    const first = matches[0],
+      last = matches.at(-1);
+    let evidence = line;
+    if (
+      !open &&
+      !label &&
+      first &&
+      (matches.length > 1 || /\b(?:website|app|portal|platform)\b/i.test(line))
+    ) {
+      evidence = line.slice(first.index, last.index + last[0].length);
+    }
+    if (!rows.some((r) => r.evidence === evidence))
+      rows.push({
+        field: "Features",
+        title: open ? "Check scope" : "Features",
+        status: open ? "unclear" : "confirmed",
+        detail: "Check whether this belongs in the first release.",
+        evidence,
+      });
+  }
+  return rows;
+}
+
+export function demo(request, answers = "") {
+  const original = sentences(request).filter((s) => s.length <= 500);
+  const replies = sentences(answers).filter((s) => s.length <= 500);
+  const lines = [...original, ...replies];
+  const patterns = {
+    Scope:
+      /\b(?:scope(?=\s*:)|e-commerce website|online store|website|web app|mobile app|app|application|marketplace|platform|brand identity|branding|landing page|brochure|dashboard|portal|logo|ecommerce site|portfolio|web site|webpage|flyer|poster|campaign|redesign|online shop)\b/i,
+    Design:
+      /\b(?:modern|design|polished|beautiful|easy to use|intuitive|elegant|warm|minimalist|premium|style|colou?rs?|brand guidelines|figma)\b/i,
+    Audience:
+      /\b(?:customers|students|members|clients|businesses|sellers|buyers|users|visitors|parents|freelancers|shoppers|patients|teachers|travellers|families|professionals|audience|target market)\b/i,
+    "Content ownership":
+      /\b(?:content|photos|copy|assets|descriptions|logo|images|text)\b/i,
+    "Acceptance criteria":
+      /\b(?:acceptance criteria|definition of done|accepted when|complete when|done when)\b/i,
+  };
+  const explicit = {
+    "Content ownership": hasExplicitContentAssignment,
+    "Acceptance criteria": (s) =>
+      exactAcceptance(s) && /(?:when|if|:)\s+\S+/i.test(s),
+    Design: (s) =>
+      /\b(?:use|follow|match)\b.*\b(?:brand guidelines|style guide|brand guide|figma mockup|figma file|brand kit)\b/i.test(
+        s,
+      ) &&
+      !uncertain.test(s) &&
+      !conditional.test(s),
+  };
+  const requirements = fields.flatMap((field) => {
+    let evidence = "",
+      status = "missing";
+    if (field === "Features") {
+      const rows = featureRows(lines);
+      if (rows.length) return rows.slice(0, 33);
+    } else if (patterns[field]) {
+      const preferred =
+        field === "Scope"
+          ? lines.filter(
+              (s) =>
+                !/\b(?:we have|already have|we own|our existing)\b/i.test(s) ||
+                /\b(?:need|build|create|redesign|want)\b/i.test(s),
+            )
+          : [...replies, ...original];
+      const stated = explicit[field] && preferred.find(explicit[field]);
+      const sentence = stated || preferred.find((s) => patterns[field].test(s));
+      if (sentence) {
+        evidence = sentence;
+        status =
+          stated ||
+          (!explicit[field] &&
+            !conditional.test(sentence) &&
+            !uncertain.test(sentence))
+            ? "confirmed"
+            : "unclear";
+        if (field === "Design" && !stated)
+          evidence = sentence.match(patterns.Design)[0];
+        if (
+          status === "confirmed" &&
+          field === "Audience" &&
+          !/audience|target market/i.test(sentence)
+        )
+          evidence = sentence.match(patterns[field])[0];
+        if (field === "Scope") {
+          // Keep the project description without attaching unrelated money or dates.
+          const parts = sentence.split(
+            /\s+(?:with|including|and (?:a |the )?(?:budget|deadline))\s+/i,
+          );
+          if (patterns.Scope.test(parts[0])) evidence = parts[0];
+          const subject = evidence.match(
+            /\b(?:modern|premium|elegant|minimalist|polished|beautiful)\s+((?:e-?commerce |mobile |web )?(?:website|app|platform|marketplace|portal|dashboard)\b.*)/i,
+          );
+          if (subject) evidence = subject[1];
+          if (/\b(?:budget|deadline|launch|quickly|soon)\b/i.test(evidence))
+            evidence = evidence.match(patterns.Scope)[0];
+        }
+      }
+    }
+    return [
+      {
+        field,
+        title: field,
+        detail:
+          status === "unclear"
+            ? "Confirm the specifics with your client."
+            : "To be confirmed",
+        status,
+        evidence,
+      },
+    ];
+  });
+  return validate({ requirements, questions: [] }, request, answers);
 }
