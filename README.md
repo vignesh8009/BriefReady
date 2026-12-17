@@ -1,31 +1,64 @@
 # BriefReady
 
-Turn client requests into an editable project brief, requirement classifications, source evidence, a checklist and clarification questions. Demo mode is deterministic and rule-based; it is not AI. Gemini and Claude are server-side optional integrations. Verify generated claims with the client.
+[Open BriefReady](https://briefready-rouge-six.vercel.app/) to turn a client request into a project brief, an editable checklist and follow-up questions.
 
-Live app: https://briefready-rouge-six.vercel.app/
+## Fast demo
 
-## Project and disclosure
+1. Choose **Website** and switch from **Gemini AI** to **Demo mode** for this walkthrough. Quick check flags two competing amounts as you type. Click a value to select it in the input.
+2. Choose **Generate brief**. Inspect the 25% score and click the ₹50,000 quote to locate it in the message.
+3. Choose **Add client answer**. Enter ₹50,000 and 15 January 2027, then choose **Update brief**. The sample reaches 50%. Use **Needs review** to focus on open decisions and **History** to compare versions.
+4. For an exclusion example, try “Build a bakery website. Include a menu. Customers should book appointments. No payments. Budget is Rs. 50,000.” Inspect **Out of scope** and the checklist.
 
-BriefReady was developed for a hackathon by solo participant Vignesh Bajjuri with substantial ChatGPT/Codex assistance for design, implementation, testing and deployment. It uses React, Tailwind CSS, Express, Zod, Vite, Lucide and the Gemini API; Vercel hosts the deployed service. Claude support is present in the server but is not exposed in the current interface. See `package-lock.json` for exact dependency versions and each dependency's licence. The repository's initial commit records the source as it existed when the repository was created; it does not reconstruct earlier development history.
+## Try the questionnaire and version history
 
-The project uses user-provided request text and synthetic samples; no external dataset is bundled. Users should review all outputs before sharing. Exact source matching verifies a quote's presence, not the correctness of a classification. The in-memory throttle is per server instance and is not a complete production rate limit. AI requests are sent to the configured provider; do not submit secrets or personal information.
+1. Select **Website**, choose **Demo mode** in the review menu, and generate a brief. Demo uses rules and needs no API key. The skincare example starts at 25% with two of eight fields confirmed.
+2. In **Requirements**, select ₹40,000 and ₹50,000 to highlight both amounts in the original message. The budget is unresolved. **Brief & tasks** shows shipping and returns as open decisions. Check a task, edit the heading and select **Save brief**. Reload and reopen it from **My briefs**.
+3. Under **Questions**, choose **Share questions** and create a link. Open it in another tab to play the client. Answer the budget question with ₹50,000 and the deadline with 15 January 2027. Create a reply link and copy it.
+4. Back in the workspace, use **Import reply**, review the answers, and regenerate. The score rises to 50%. Both new answers are linked to client evidence. **History** shows the previous score, text and checklist, and can restore the earlier version.
+5. Save the updated version and download Markdown or use **Print / Save PDF**. The generated brief includes unresolved shipping and returns even after the budget conflict is settled.
+
+AI results can vary. The walkthrough above uses Demo so the same input produces the same result.
+
+## What is saved and shared
+
+- Saving is explicit. The current request, client answers, review, edits, checklist, questions and up to 20 prior review versions are stored in this browser on this origin. Click **Save brief** again after making changes. Clearing site data removes the saved workspace. There is no account or cross-device sync.
+- The questionnaire includes the questions and reference IDs. Reply links include the questions and answers. Links use URL fragments, and anyone with the link can read or modify its contents. Always review answers. Links have no server-side inbox, authentication or revocation. No message is sent automatically.
+- A reply can be opened in the original browser or pasted into the matching brief. An outdated version triggers a warning. Original messages and private notes are excluded from the shared payload unless you include them in a question. Keep sensitive information out of requests and links.
+- Regeneration retains the earlier version in History and keeps completed tasks when their text still matches. Restoring a version keeps the version it replaced. Save after regeneration or restoration.
+- Gemini AI is selected by default on each visit when configured. Generating a brief with Gemini sends the text through the app server to Google Gemini. Google's retention rules apply. Choose Demo mode to analyse text in your browser. Demo is selected automatically if the server cannot confirm Gemini is configured.
+
+## Implementation
+
+React, Vite, Tailwind base styles, CSS, SVG and Lucide power the interface. On supported desktops a lazy-loaded Three.js scene folds the floating notes into a paper plane and draws the eight segments of the readiness score. The canvas pauses off screen. Text stays in HTML. Phones and browsers without WebGL use a lighter CSS and SVG scene. The header control skips animations, and the app respects reduced motion.
+
+Express serves the API locally and through a Vercel function. The server checks input limits, calls Gemini when selected, validates structured output with Zod and matches quotes against the two source texts. If Gemini fails, the user sees an error and can retry with Demo.
+
+Readiness counts confirmed fields out of eight. The fields are scope, features, design, audience, timeline, budget, content ownership and acceptance criteria. An unresolved item keeps its field open. The score measures completeness. Users still need to check the interpretation of each quote.
+
+The preview and final review use the same amount and date checks. Currency abbreviations, Indian digit groupings, equivalent amounts, ranges, leap years and ambiguous numeric dates have dedicated checks. Competing labelled budget amounts and dated deadlines are flagged for review. Clear corrections can supersede previous values. Marketplace reviews check for unmentioned shipping, returns and seller payouts where applicable. These checks use patterns, so distinct costs, milestones or unfamiliar wording can be misinterpreted. Demo may miss details. Always review the brief before sharing.
 
 ## Run locally
 
-Requires Node 20+. In this folder run:
+Use Node 22.12 or later. In PowerShell, run the following commands from the project directory.
 
 ```powershell
-npm install
-Copy-Item .env.example .env
-npm run dev
+npm.cmd ci
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm.cmd run dev
 ```
 
-Open the Vite address printed in the terminal (normally http://localhost:5173). Demo mode requires no key. To use AI, put `GEMINI_API_KEY` and/or `ANTHROPIC_API_KEY` in `.env` and restart the server. Never commit or share `.env`. The selected provider is attempted first, followed by the other configured provider. If neither succeeds, an error is shown; demo is never silently presented as AI. Models can be changed in `.env` according to your account access.
+Open the local address printed by Vite. For AI mode, configure GEMINI_API_KEY on the server, then restart. Keep credentials out of the repository. The optional GEMINI_MODEL setting is in .env.example.
 
-## Verify and deploy
+## Verification and hosting
 
-Run `npm test` and `npm run build`. For a single-service deployment, build with `npm install && npm run build` and start with `npm start`; the Express service serves the built frontend and API on `PORT`. Set provider keys as private environment variables in the hosting dashboard. A public AI endpoint can incur costs: configure platform rate limits, authentication or spending caps before sharing broadly. Test the public URL, provider access and fallback from a separate browser before submission. No database is used; content and edits are held in the browser session and will be lost on refresh. Regeneration replaces the editable brief, so copy edits first.
+```powershell
+npm.cmd test
+npm.cmd run build
+npm.cmd start
+```
 
-The readiness score is confirmed fields divided by eight required intake fields: scope, features, design, audience, timeline, budget, content ownership and acceptance criteria. A field with any unclear or missing item is not counted; for budget and timeline, a confirmed client clarification supersedes earlier items for scoring. This is completeness, not AI confidence; applicability and model classification still require human review. Exact quotes are checked separately against the original request and the clarifications. Unsupported items are flagged for review. The generated brief and checklist use confirmed quotes, while unresolved fields remain to be confirmed. A matching quote does not prove its interpretation is correct.
+Tests cover quote validation, uncertain and contradictory statements, scoring, resolution, question links, historical snapshots, missing details and retry handling. The production server serves dist and the API on PORT, default 3001. On Vercel, set GEMINI_API_KEY as a private environment variable. Limit public provider spending and API traffic. The built-in request throttle operates per server instance.
 
-Approximate budgets, relative or tentative timelines, subjective design language, and optional features are treated conservatively as unresolved. For physical-goods marketplace requests, the app prompts about unmentioned delivery, returns and seller payouts where applicable. These pattern-based checks are not exhaustive and can flag a clear requirement as unclear; users should verify every interpretation and edit the output.
+## Credits
+
+Vignesh Bajjuri developed BriefReady as a solo hackathon participant with substantial ChatGPT/Codex assistance for design, implementation, testing and deployment. The sample projects are synthetic. No user research or measured impact is claimed. Dependency versions and licences are listed in package-lock.json.
